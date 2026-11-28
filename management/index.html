@@ -8,7 +8,8 @@
 <style>
 :root{--blue:#0837C9;--teal:#00C7E6;--page:#F4F8FD;--card:#fff;--ink:#0F172A;--ink2:#334155;--mut:#64748B;--line:#E2E8F0;--line2:#CBD5E1;--soft:#F8FAFC;
 --ok:#16A34A;--warn:#F59E0B;--bad:#EF4444;--info:#3B82F6;--okbg:#DCFCE7;--warnbg:#FEF3C7;--badbg:#FEE2E2;--r:14px;--shadow:0 1px 3px rgba(15,23,42,.06),0 4px 14px rgba(8,55,201,.06)}
-@media (prefers-color-scheme:dark){:root{--page:#0A1020;--card:#111A31;--ink:#E8EEF9;--ink2:#B6C2DA;--mut:#8D9BB8;--line:#22304F;--line2:#2E3F66;--soft:#16213D;--okbg:rgba(34,197,94,.16);--warnbg:rgba(245,158,11,.16);--badbg:rgba(239,68,68,.16)}}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--page:#0A1020;--card:#111A31;--ink:#E8EEF9;--ink2:#B6C2DA;--mut:#8D9BB8;--line:#22304F;--line2:#2E3F66;--soft:#16213D;--okbg:rgba(34,197,94,.16);--warnbg:rgba(245,158,11,.16);--badbg:rgba(239,68,68,.16)}}
+:root[data-theme=dark]{--page:#0A1020;--card:#111A31;--ink:#E8EEF9;--ink2:#B6C2DA;--mut:#8D9BB8;--line:#22304F;--line2:#2E3F66;--soft:#16213D;--okbg:rgba(34,197,94,.16);--warnbg:rgba(245,158,11,.16);--badbg:rgba(239,68,68,.16)}
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:14px/1.6 'Cairo',system-ui,sans-serif}
 .wrap{max-width:1280px;margin:0 auto;padding:16px 16px 48px}
 .hdr{background:var(--blue);color:#fff;border-radius:var(--r);padding:18px 24px;position:relative;overflow:hidden;box-shadow:var(--shadow);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -49,6 +50,10 @@ td{padding:7px 10px;border-top:1px solid var(--line)}td.n,th.n{text-align:left;f
 tfoot td{font-weight:800;background:var(--soft);position:sticky;bottom:0}
 .dh{margin:18px 0 8px;font-size:15px;color:var(--ink)}.tw{max-height:40vh}
 .srch{width:100%;border:1px solid var(--line2);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 10px;margin-bottom:8px;font:13px 'Cairo'}
+.warn{margin:10px 0 0;padding:10px 14px;border-radius:10px;border:1px solid var(--warn);border-inline-start-width:5px;background:var(--warnbg);color:var(--ink);font-size:13px;font-weight:600}
+.warn.bad{border-color:var(--bad);background:var(--badbg)}
+.badge{display:inline-block;margin-inline-start:6px;padding:0 8px;border-radius:999px;background:var(--warn);color:#fff;font-size:11px;line-height:18px;font-weight:700}
+.card.unsure .v,.card.unsure .p{opacity:.45;text-decoration:line-through}
 .hidden{display:none!important}
 </style>
 </head>
@@ -58,12 +63,14 @@ tfoot td{font-weight:800;background:var(--soft);position:sticky;bottom:0}
   <button class="hb" id="refresh">تحديث البيانات</button>
 </header>
 <div class="src" id="srcRow"></div>
+<div class="warn hidden" id="snapWarn" role="alert"></div>
 <div class="filters">
   <div class="fg"><span class="t">الشهر (بدون اختيار = كل الأشهر)</span><div class="months" id="months"></div></div>
   <div class="fg"><label class="t" for="df">من تاريخ</label><input type="date" id="df"></div>
   <div class="fg"><label class="t" for="dt">إلى تاريخ</label><input type="date" id="dt"></div>
   <button class="reset" id="reset">إعادة ضبط</button>
 </div>
+<div class="warn bad hidden" id="dateWarn" role="alert"></div>
 <div class="note hidden" id="note"></div>
 
 <h2><i>1</i>البيك أب (First Mile)</h2><p class="sub" id="fmSub">الوحدة: طلب بيك أب — الشحنات من عمود «Pickup»</p>
@@ -158,7 +165,8 @@ const snapRecs=s=>s.rows.map(([d,bi,sh,bg,o])=>({d,m:d.slice(0,7),b:s.branches[b
 
 /* ---------- الفلاتر ---------- */
 const okM=m=>!S.F.months.size||S.F.months.has(m);
-const okD=d=>(!S.F.from||d>=S.F.from)&&(!S.F.to||d<=S.F.to);
+const rng=()=>{let a=S.F.from,b=S.F.to;if(a&&b&&a>b)[a,b]=[b,a];return[a,b]};
+const okD=d=>{const[a,b]=rng();return(!a||d>=a)&&(!b||d<=b)};
 const fmRecs=()=>S.fm.recs.filter(r=>okM(r.m)&&(!S.fm.daily||okD(r.d)));
 const failRecs=()=>S.fm.fail.filter(r=>(S.kind===ST_PROG?r.ip:r.st===ST_FAIL)&&okM(r.m)&&okD(r.d));
 const mmRecs=()=>S.mm.recs.filter(r=>okM(r.m)&&okD(r.d));
@@ -173,8 +181,8 @@ $("reset").onclick=()=>{S.F={months:new Set(),from:"",to:""};$("df").value=$("dt
 
 /* ---------- الكروت ---------- */
 const card=(o)=>{const tag=o.click?"button":"div";
-  return `<${tag} class="card" style="--c:var(${o.tone})" ${o.click?`id="${o.click}" title="اضغط لعرض التفاصيل"`:""}>
-  <div class="t">${o.t}</div><div class="u">${o.u}</div><div class="v">${o.v}</div>${o.p?`<div class="p">${o.p}</div>`:""}
+  return `<${tag} class="card${o.unsure?" unsure":""}" style="--c:var(${o.tone})" ${o.click?`id="${o.click}" title="اضغط لعرض التفاصيل"`:""}>
+  <div class="t">${o.t}${o.unsure?'<span class="badge">غير موثوق</span>':""}</div><div class="u">${o.u}</div><div class="v">${o.v}</div>${o.p?`<div class="p">${o.p}</div>`:""}
   ${o.s?`<div class="s">${o.s}</div>`:""}<div class="def">${o.def}</div></${tag}>`};
 function renderFM(){
   const f=S.fm,box=$("fm");
@@ -205,8 +213,8 @@ function renderMM(){
   const rs=mmRecs();let tot=0,out=0;rs.forEach(r=>{tot+=r.sh;if(r.out)out+=r.sh});const pr=tot-out;
   box.innerHTML=`<div class="grid">`+
    card({t:"إجمالي الأوردرات",u:"أوردر",v:fmt(tot),tone:"--blue",def:"كل الأوردرات التي خرجت من الميديل مايل"})+
-   card({t:"أوردرات تم توزيعها",u:"أوردر",v:fmt(out),p:pf(out,tot),tone:"--ok",def:"خرجت في نفس اليوم — الحالة «في الطريق للفرع»"})+
-   card({t:"أوردرات مرحَّلة",u:"أوردر",v:fmt(pr),p:pf(pr,tot),tone:"--warn",def:"الحالة غير «في الطريق للفرع»"})+`</div>`;
+   card({unsure:m.src!=="live",t:"أوردرات تم توزيعها",u:"أوردر",v:fmt(out),p:pf(out,tot),tone:"--ok",def:"خرجت في نفس اليوم — الحالة «في الطريق للفرع»"})+
+   card({unsure:m.src!=="live",t:"أوردرات مرحَّلة",u:"أوردر",v:fmt(pr),p:pf(pr,tot),tone:"--warn",def:"الحالة غير «في الطريق للفرع»"})+`</div>`;
 }
 function renderSrc(){
   const f=S.fm,m=S.mm,c=(k,t)=>`<span class="chip ${k}">${t}</span>`;
@@ -215,7 +223,15 @@ function renderSrc(){
   const d=[...S.fm.recs.map(r=>r.d).filter(Boolean),...S.mm.recs.map(r=>r.d)].sort();
   $("scope").textContent=d.length?`التغطية: ${d[0]} إلى ${d[d.length-1]}`:"";
 }
-function render(){renderSrc();renderFM();renderMM();if(!$("ov").classList.contains("hidden"))renderFail()}
+function renderWarn(){
+  const sw=$("snapWarn"),snap=S.mm.st==="ok"&&S.mm.src!=="live";
+  sw.innerHTML=snap?`⚠ الميديل مايل يعرض <b>لقطة محفوظة (${MM_SNAP_DATE})</b> لتعذّر القراءة المباشرة من الشيت. تصنيف الحالات في اللقطة غير موثوق (حوالي 99.99% «في الطريق للفرع»)، لذلك كارتا «تم توزيعها» و«مرحَّلة» لا يُعتمد عليهما. إجمالي الأوردرات فقط للاسترشاد. اضغط «تحديث البيانات» أو تحقق من إتاحة الشيت للقراءة.`:"";
+  sw.classList.toggle("hidden",!snap);
+  const dw=$("dateWarn"),bad=S.F.from&&S.F.to&&S.F.from>S.F.to;
+  dw.textContent=bad?"تاريخ «من» بعد تاريخ «إلى»: تم عكسهما تلقائيًا في الحساب.":"";
+  dw.classList.toggle("hidden",!bad);
+}
+function render(){renderWarn();renderSrc();renderFM();renderMM();if(!$("ov").classList.contains("hidden"))renderFail()}
 
 /* ---------- تفاصيل الفشل ---------- */
 function grp(rs,key){const g=new Map();rs.forEach(r=>{const k=r[key]||"غير مسجَّل";let x=g.get(k);if(!x)g.set(k,x={k,n:0,sh:0});x.n+=r.n;x.sh+=r.sh});return [...g.values()]}
