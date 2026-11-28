@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>لوحة متابعة الميل الأول — ARRIVE</title>
+<link rel="icon" type="image/png" href="brand/arrive-pin.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<!-- نظام تصميم ARRIVE: الألوان والخطوط والمسافات في ملف واحد -->
+<link rel="stylesheet" href="tokens/arrive-tokens.css">
+<link rel="stylesheet" href="first-mile.css">
+<link rel="stylesheet" href="arrive-report.css">
+</head>
+<body>
+
+<div id="loadingScreen" class="state-screen" role="status" aria-live="polite">
+  <div class="state-logo-tile"><img src="brand/arrive-logo.png" alt="ARRIVE"></div>
+  <div class="state-spinner"></div>
+  <div class="state-title" data-i18n="loadingTitle">Loading live data…</div>
+  <div class="state-sub" data-i18n="loadingSub">Fetching the latest sheet data from the Apps Script endpoint.</div>
+</div>
+
+<div id="errorScreen" class="state-screen hidden" role="alert">
+  <div class="state-error-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg></div>
+  <div class="state-title" data-i18n="errorTitle">Couldn't load live data</div>
+  <div class="state-sub" data-i18n="errorSub">Check that CONFIG.APPS_SCRIPT_URL is set correctly and the Apps Script is deployed with "Anyone" access.</div>
+  <div class="state-code" id="errorDetail"></div>
+  <button class="retry-btn" id="retryBtn" data-i18n="retryBtn">Retry</button>
+</div>
+
+<div class="wrap hidden" id="dashboardRoot">
+
+  <div class="exec-header">
+    <div>
+      <div class="brand-row">
+        <img class="brand-logo" src="brand/arrive-logo.png" alt="ARRIVE">
+        <div class="brand-divider"></div>
+        <div class="brand-name" data-i18n="brandName">ARRIVE · Logistics Intelligence</div>
+      </div>
+      <h1 data-i18n="dashboardTitle">First Mile Intelligence Dashboard</h1>
+      <div class="exec-sub">
+        <span><span data-i18n="coverageLabel">Coverage</span> <b id="dateRangeLabel">—</b></span>
+        <span><span data-i18n="lastUpdatedLabel">Last updated</span> <b id="lastUpdatedLabel">—</b></span>
+        <span><b id="clientCountLabel">—</b> <span data-i18n="activeMerchantsLabel">active merchants</span> · <b id="registeredCountLabel">—</b> <span data-i18n="registeredLabel">registered</span></span>
+        <span id="syncStatusRow"><span data-i18n="syncedLabel">Synced</span> <b id="syncStatusLabel">—</b></span>
+      </div>
+      <div class="active-filters-row" id="activeFiltersRow"><span class="af-label" data-i18n="activeFiltersLabel">Active Filters</span></div>
+    </div>
+    <div class="header-right">
+      <div class="header-btn-row">
+        <div class="lang-btn" id="langBtn" role="button" tabindex="0" data-i18n="langSwitch">English</div>
+        <div class="export-btn" id="refreshBtn" role="button" tabindex="0"><svg id="refreshIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0115.3-6.4M21 12a9 9 0 01-15.3 6.4M3 5v5h5M21 19v-5h-5"/></svg><span data-i18n="refreshBtn">Refresh</span></div>
+        <div class="export-btn" id="exportBtn" role="button" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg><span data-i18n="exportBtn">Export CSV</span></div>
+        <div class="export-btn primary" id="reportBtn" role="button" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l5 5v13a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1z"/><path d="M14 3v5h5M8 13h8M8 17h8M8 9h3"/></svg><span data-i18n="managementReportBtn">Management Report</span></div>
+      </div>
+      <div class="record-stamp"><div class="record-count" id="totalRecordsLabel">—</div><div class="record-label" data-i18n="totalRequestsFooter">Total Logged Requests</div></div>
+    </div>
+  </div>
+
+  <div class="refresh-banner hidden" id="refreshBanner">
+    <span id="refreshBannerText"></span>
+    <button class="banner-retry-btn" id="bannerRetryBtn" data-i18n="retryBtn">Retry</button>
+    <button class="banner-dismiss-btn" id="bannerDismissBtn">✕</button>
+  </div>
+
+  <div class="filters filters-compact" id="filterPanel">
+    <div class="filters-top">
+      <div class="filters-title"><span class="dot"></span><span data-i18n="manifestFilters">Manifest Filters</span></div>
+      <div class="filter-record-count" id="filteredRecordCount"></div>
+      <div class="filter-loading hidden" id="filterLoadingIndicator" data-i18n="filteringLabel">Filtering…</div>
+      <div class="reset-btn" id="resetBtn" data-i18n="resetFilters">Reset all filters</div>
+    </div>
+
+    <div class="filter-toolbar">
+      <div class="ms-slot" id="periodPresets"></div>
+      <div class="filter-divider"></div>
+      <div class="ms-slot" id="cityChips"></div>
+      <div class="ms-slot" id="branchChips"></div>
+      <div class="ms-slot" id="areaMulti"></div>
+      <div class="filter-divider"></div>
+      <div class="ms-slot" id="typeChips"></div>
+      <div class="ms-slot" id="statusChips"></div>
+      <div class="ms-slot" id="driverMulti"></div>
+      <div class="ms-slot" id="merchantMulti"></div>
+      <div class="ms-slot" id="reasonMulti"></div>
+      <div class="ms-slot" id="feesToggle"></div>
+      <div class="ms-slot" id="qualityToggle"></div>
+      <div class="ms-slot" id="recordedToggle"></div>
+      <div class="filter-divider"></div>
+      <div class="toolbar-search"><input type="text" id="globalSearch" data-i18n-placeholder="globalSearchPlaceholder" placeholder="Search drivers, merchants, areas, cities…"></div>
+    </div>
+  </div>
+
+  <!--
+    Comparison Panel (Phase 2). Empty content shell only — dashboard.js's
+    renderComparisonPanel() fills #comparisonBody from comparison.js's
+    buildComparisonData(), which itself only ever compares two aggregates
+    built from filters.js-filtered rows (see comparison.js header note).
+  -->
+  <div class="comparison-panel" id="comparisonPanel">
+    <div class="comparison-header">
+      <button type="button" class="export-btn comparison-toggle-btn" id="comparisonToggle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3L4 7l4 4M4 7h13a4 4 0 014 4v1M16 21l4-4-4-4M20 17H7a4 4 0 01-4-4v-1"/></svg>
+        <span id="comparisonToggleLabel"></span>
+      </button>
+      <div class="comparison-periods hidden" id="comparisonPeriods">
+        <div class="comparison-period-block">
+          <span class="comparison-period-tag" data-i18n="comparisonCurrentPeriod">Current Period</span>
+          <span class="comparison-period-value" id="comparisonPeriodALabel"></span>
+        </div>
+        <span class="comparison-vs" data-i18n="vsWord">vs</span>
+        <div class="comparison-period-block">
+          <span class="comparison-period-tag" data-i18n="comparisonComparePeriod">Compare With</span>
+          <select id="comparisonFromSelect" class="comparison-select"></select>
+          <span class="comparison-arrow">→</span>
+          <select id="comparisonToSelect" class="comparison-select"></select>
+        </div>
+      </div>
+    </div>
+    <div class="comparison-body hidden" id="comparisonBody"></div>
+  </div>
+
+  <div class="kpi-row" id="kpiRow"></div>
+
+
+
+  <div class="summary-panel">
+    <div class="panel-head" style="margin-bottom:12px;">
+      <div class="panel-title"><span data-i18n="execSummaryTitle">Executive Summary</span> <span class="badge" data-i18n="autoGenBadge">AUTO-GENERATED</span></div>
+      <div class="panel-note" data-i18n="reflectsFilterNote">Reflects current filter selection</div>
+    </div>
+    <div class="summary-text" id="summaryText">—</div>
+  </div>
+
+  <div class="panel" id="attentionPanel">
+    <div class="panel-head">
+      <div class="panel-title" data-i18n="attentionTitle">ما يحتاج انتباه الإدارة</div>
+      <div class="panel-note" data-i18n="attentionNote"></div>
+    </div>
+    <div class="attention-grid" id="attentionGrid"></div>
+    <div class="panel-note" id="attentionMinNote" style="margin-top:12px;"></div>
+  </div>
+
+  <div class="insight-row" id="insightRow"></div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title" data-i18n="monthlyVolumeTitle">Monthly Volume &amp; Success Rate</div><div class="panel-note" id="monthlyPanelNote">—</div></div>
+    <div class="chart-box" id="monthlyChart"></div>
+    <div class="chart-legend"><span><i class="lg-done"></i><span data-i18n="doneLegend">Done</span></span><span><i class="lg-fail"></i><span data-i18n="failLegend">Fail</span></span><span><i class="lg-rate"></i><span data-i18n="successRateLegend">Success rate (line)</span></span></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel"><div class="panel-head"><div class="panel-title" data-i18n="cityPerformanceTitle">City Performance</div><div class="panel-note" data-i18n="doneVsFailNote">Done vs. Fail, by city</div></div>
+      <div class="chart-box" id="cityChart"></div>
+      <div class="chart-legend"><span><i class="lg-done"></i><span data-i18n="doneLegend">Done</span></span><span><i class="lg-fail"></i><span data-i18n="failLegend">Fail</span></span></div>
+    </div>
+    <div class="panel"><div class="panel-head"><div class="panel-title" data-i18n="requestTypeSplitTitle">Request Type Split</div><div class="panel-note" data-i18n="shareOfVolumeNote">Share of manifest volume</div></div>
+      <div class="chart-box" id="typeChart"></div><div class="chart-legend" id="typeLegend"></div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel"><div class="panel-head"><div class="panel-title" data-i18n="topAreasTitle">Top Pickup Areas</div><div class="panel-note" data-i18n="topAreasNote">Top 10 in current filter, by volume</div></div>
+      <div class="chart-box" id="areaChart"></div>
+    </div>
+    <div class="panel"><div class="panel-head"><div class="panel-title" data-i18n="feesByAreaTitle">Extra Fees by Area</div><div class="panel-note" data-i18n="feesByAreaNote">Top 10 in current filter, by fees</div></div>
+      <div class="chart-box" id="areaFeesChart"></div>
+    </div>
+  </div>
+
+  <div class="panel" id="shipmentsPanel">
+    <div class="panel-head"><div class="panel-title" data-i18n="shipAreasTitle">Top 10 Areas by Shipments</div><div class="panel-note" data-i18n="shipAreasNote">By number of shipments picked up, not number of requests</div></div>
+    <div class="dq-warn hidden" id="shipmentsMissingNote"></div>
+    <div class="table-scroll">
+      <table><thead><tr>
+        <th style="width:34px;">#</th>
+        <th data-i18n="areaFilterLabel">Area</th>
+        <th data-i18n="cityLabel">City</th>
+        <th style="text-align:end;" data-i18n="kpiTotalShipments">Shipments</th>
+        <th style="text-align:end;" data-i18n="rtColShare">Share</th>
+        <th style="text-align:end;" data-i18n="requestsHeader">Requests</th>
+      </tr></thead><tbody id="shipAreaTableBody"></tbody></table>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel"><div class="panel-head"><div class="panel-title" data-i18n="shipBranchesTitle">Top Branches by Shipments</div><div class="panel-note" data-i18n="shipTop10Note">Top 10 in current filter, by shipments</div></div>
+      <div class="chart-box" id="shipBranchChart"></div>
+    </div>
+    <div class="panel"><div class="panel-head"><div class="panel-title" data-i18n="shipDriversTitle">Top Couriers by Shipments</div><div class="panel-note" data-i18n="shipTop10Note">Top 10 in current filter, by shipments</div></div>
+      <div class="chart-box" id="shipDriverChart"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title"><span data-i18n="failureReasonsTitle">Failure Reasons</span> <span class="badge" data-i18n="newBadge">NEW</span></div><div class="panel-note" id="reasonPanelNote">—</div></div>
+    <div class="chart-box" id="reasonChart"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title"><span data-i18n="pendingReasonsTitle">Pending Reasons</span> <span class="badge" data-i18n="newBadge">NEW</span></div><div class="panel-note" id="pendingReasonNote">—</div></div>
+    <div class="table-scroll">
+      <table><thead><tr>
+        <th style="width:34px;">#</th>
+        <th data-i18n="pendingReasonHeader">Pending Reason</th>
+        <th style="text-align:end;" data-i18n="requestsHeader">Requests</th>
+        <th style="text-align:end;" data-i18n="pendingShareHeader">% of Pending</th>
+      </tr></thead><tbody id="pendingReasonBody"></tbody></table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title"><span data-i18n="courierLeaderboardTitle">Courier Leaderboard</span> <span class="badge" data-i18n="sortableBadge">SORTABLE</span></div><div class="panel-note" id="driverPanelNote">—</div></div>
+    <div class="table-toolbar">
+      <div class="legend table-legend"><span><i class="lg-good"></i><span data-i18n="legGood">90% or higher</span></span><span><i class="lg-mid"></i><span data-i18n="legMid">75% to below 90%</span></span><span><i class="lg-bad"></i><span data-i18n="legBad">Below 75%</span></span></div>
+      <div class="mini-search"><input type="text" id="driverTableSearch" data-i18n-placeholder="filterTablePlaceholder" placeholder="Filter table…"></div>
+    </div>
+    <div class="table-scroll">
+      <table><thead><tr>
+        <th style="width:34px;">#</th>
+        <th data-table="driver" data-key="name"><span data-i18n="courierHeader">Courier</span> <span class="sort-arrow">↕</span></th>
+        <th data-table="driver" data-key="count" style="text-align:end;"><span data-i18n="requestsHeader">Requests</span> <span class="sort-arrow">↕</span></th>
+        <th data-table="driver" data-key="rate" style="text-align:end;"><span data-i18n="successHeader">Success</span> <span class="sort-arrow">↕</span></th>
+        <th data-table="driver" data-key="fees" style="text-align:end;"><span data-i18n="extraFeesHeader">Extra Fees</span> <span class="sort-arrow">↕</span></th>
+      </tr></thead><tbody id="driverTableBody"></tbody></table>
+    </div>
+    <div class="pagination" id="driverPagination"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title"><span data-i18n="topBottomTitle">Top 10 / Bottom 10 Couriers</span> <span class="badge" data-i18n="min15Badge">MIN 15 REQ</span></div><div class="panel-note" data-i18n="bySuccessRateNote">By success rate, current filter</div></div>
+    <div class="mini-lb-grid">
+      <div class="mini-lb"><h4 class="good">▲ <span data-i18n="topByRate">Top 10 by Success Rate</span></h4><div id="topDriversList"></div></div>
+      <div class="mini-lb"><h4 class="bad">▼ <span data-i18n="bottomByRate">Bottom 10 by Success Rate</span></h4><div id="bottomDriversList"></div></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title"><span data-i18n="areaPerformanceTitle">Area Performance</span> <span class="badge" data-i18n="dynamicBadge">DYNAMIC</span></div><div class="panel-note" id="areaPanelNote" data-i18n="areaDynamicNote">Built live from raw rows, not a static list</div></div>
+    <div class="table-toolbar">
+      <div></div>
+      <div class="mini-search"><input type="text" id="areaTableSearch" data-i18n-placeholder="filterAreaPlaceholder" placeholder="Filter area…"></div>
+    </div>
+    <div class="table-scroll" style="max-height:460px;">
+      <table><thead><tr>
+        <th style="width:34px;">#</th>
+        <th data-table="area" data-key="area"><span data-i18n="areaHeader">Area</span> <span class="sort-arrow">↕</span></th>
+        <th data-table="area" data-key="city"><span data-i18n="cityHeader">City</span> <span class="sort-arrow">↕</span></th>
+        <th data-table="area" data-key="count" style="text-align:end;"><span data-i18n="requestsHeader">Requests</span> <span class="sort-arrow">↕</span></th>
+        <th data-table="area" data-key="rate" style="text-align:end;"><span data-i18n="successHeader">Success</span> <span class="sort-arrow">↕</span></th>
+        <th data-table="area" data-key="fees" style="text-align:end;"><span data-i18n="extraFeesHeader">Extra Fees</span> <span class="sort-arrow">↕</span></th>
+      </tr></thead><tbody id="areaTableBody"></tbody></table>
+    </div>
+    <div class="pagination" id="areaPagination"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title"><span data-i18n="clientPerformanceTitle">Client Performance</span> <span class="badge" data-i18n="newBadge">NEW</span></div><div class="panel-note" id="clientPanelNote">—</div></div>
+    <div class="table-toolbar">
+      <div></div>
+      <div class="mini-search"><input type="text" id="clientTableSearch" data-i18n-placeholder="filterClientPlaceholder" placeholder="Filter client…"></div>
+    </div>
+    <div class="table-scroll" style="max-height:460px;">
+      <table><thead><tr>
+        <th style="width:34px;">#</th>
+        <th data-table="client" data-key="name"><span data-i18n="clientHeader">Client</span> <span class="sort-arrow">↕</span></th>
+        <th data-table="client" data-key="count" style="text-align:end;"><span data-i18n="requestsHeader">Requests</span> <span class="sort-arrow">↕</span></th>
+        <th data-table="client" data-key="rate" style="text-align:end;"><span data-i18n="successHeader">Success</span> <span class="sort-arrow">↕</span></th>
+        <th data-table="client" data-key="contribution" style="text-align:end;"><span data-i18n="contributionHeader">Contribution</span> <span class="sort-arrow">↕</span></th>
+      </tr></thead><tbody id="clientTableBody"></tbody></table>
+    </div>
+    <div class="pagination" id="clientPagination"></div>
+  </div>
+
+  <div class="grid-2b">
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title" data-i18n="recommendationsTitle">Operational Recommendations</div><div class="panel-note" data-i18n="autoGenNote">Auto-generated</div></div>
+      <div class="rec-list" id="recList"></div>
+    </div>
+    <div class="ref-card">
+      <h4 data-i18n="salaryRefTitle">Courier Salary — partial reference</h4>
+      <p id="salaryRefNote"></p>
+      <table class="ref-table" id="salaryRefTable"></table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><div class="panel-title" data-i18n="dataQualityTitle">Data Quality &amp; Coverage</div><div class="panel-note" data-i18n="methodologyNote">Methodology appendix</div></div>
+    <div class="dq-grid" id="dqGrid"></div>
+    <div id="dqWarnings"></div>
+    <div id="dqFillRows"></div>
+  </div>
+
+  <div class="footer">
+    <span class="footer-brand"><span class="logo-tile"><img src="brand/arrive-logo.png" alt="ARRIVE"></span><span data-i18n="footerBrand">FIRST MILE LOGISTICS · ARRIVE</span></span>
+    <span id="footerStamp" data-i18n="footerStamp">GENERATED FROM PICKUP REQUEST, CUSTOMER DATA &amp; COURIER DATA INFO SHEETS · LIVE</span>
+  </div>
+
+</div>
+
+<!--
+  Management Report overlay (Phase 1 report engine). Empty shell only —
+  reportPreview.js fills #reportBody from the data reportData.js builds
+  out of the dashboard's own current filtered aggregate. Hidden by
+  default; reportBtn (above) opens it.
+-->
+<div class="report-overlay hidden" id="reportOverlay">
+  <div class="report-modal">
+    <div class="report-header">
+      <div class="report-brand"><span class="report-logo-tile"><img src="brand/arrive-logo.png" alt="ARRIVE"></span><span class="report-brand-sub" id="reportTitleLabel">First Mile Management Report</span></div>
+      <div class="report-generated" id="reportGeneratedLabel"></div>
+      <button type="button" class="report-export-btn" id="reportExportBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l5 5v13a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1z"/><path d="M14 3v5h5M9 15l3 3 3-3M12 11v7"/></svg><span data-i18n="reportExportBtn">Export PDF</span></button>
+      <button type="button" class="report-close" id="reportCloseBtn" aria-label="Close">✕</button>
+      <div class="report-tabs" id="reportTabs" role="tablist"></div>
+    </div>
+    <div class="report-body" id="reportBody"></div>
+    <div class="report-print-footer">
+      <span data-i18n="reportPrintFooterBrand">ARRIVE — First Mile Management Report</span>
+      <span id="reportPrintFooterGenerated"></span>
+    </div>
+  </div>
+</div>
+
+<!--
+  Shared ARRIVE architecture: config.js holds everything environment-
+  specific (the Apps Script URL, refresh timing); arrive-data-service.js
+  is the reusable fetch/retry/auto-refresh layer shared by every ARRIVE
+  dashboard. Neither file is specific to First Mile. Only this
+  dashboard's own <script> below (render logic) is First-Mile-specific.
+-->
+<!--
+  Load order matters: each later file depends on the ones before it.
+  config.js / arrive-data-service.js: shared ARRIVE architecture (env
+  config + the reusable fetch/retry/auto-refresh layer), unchanged.
+  i18n.js / formatters.js / tables.js / charts.js / aggregations.js:
+  First-Mile-specific concerns, extracted incrementally (Phases 0A-0D).
+  dashboard.js: the remaining orchestration/render logic (Phase 0E) —
+  filter/view state, KPIs, summary/insights/recommendations, DQ panel,
+  and wiring everything above together.
+-->
+<script src="config.js"></script>
+<script src="arrive-ds.js"></script>
+<script src="arrive-data-service.js"></script>
+<script src="i18n.js"></script>
+<script src="formatters.js"></script>
+<script src="tables.js"></script>
+<script src="charts.js"></script>
+<script src="filters.js"></script>
+<script src="aggregations.js"></script>
+<script src="filter-ui.js"></script>
+<script src="comparison.js"></script>
+<script src="reportAnalyticData.js"></script>
+<script src="reportData.js"></script>
+<script src="reportAnalytic.js"></script>
+<script src="reportPreview.js"></script>
+<script src="reportPdf.js"></script>
+<script src="dashboard.js"></script>
+
+</body>
+</html>
