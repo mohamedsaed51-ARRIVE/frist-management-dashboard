@@ -320,12 +320,12 @@ function tbl(rows,first,tot,totS){
   <tfoot><tr><td>الإجمالي (${fmt(rows.length)})</td><td class="n">${fmt(tot)}</td><td class="n">100%</td><td class="n">${fmt(totS)}</td></tr></tfoot></table></div>`;
 }
 /* جدول العميل مع أسباب التعليق (كارت المعلق) */
-function clientPrTbl(rs,tot,totS,q){
+function clientPrTbl(rs,tot,totS,q,key,head,cnt){key=key||"pr";head=head||"أسباب التعليق";cnt=cnt||"الطلبات المعلقة";
   const g=new Map();
-  rs.forEach(r=>{const k=r.client||"غير مسجَّل";let x=g.get(k);if(!x)g.set(k,x={k,n:0,sh:0,pr:new Map()});x.n+=r.n;x.sh+=r.sh;const p=r.pr||"بدون سبب مسجَّل";x.pr.set(p,(x.pr.get(p)||0)+r.n)});
+  rs.forEach(r=>{const k=r.client||"غير مسجَّل";let x=g.get(k);if(!x)g.set(k,x={k,n:0,sh:0,pr:new Map()});x.n+=r.n;x.sh+=r.sh;const p=r[key]==="N/A"?"بدون سبب مسجَّل":(r[key]||"بدون سبب مسجَّل");x.pr.set(p,(x.pr.get(p)||0)+r.n)});
   const rows=[...g.values()].filter(r=>!q||nk(r.k).includes(q)).sort((a,b)=>b.n-a.n);
   const rsn=r=>[...r.pr].sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="rc">${esc(k)} <b>${fmt(n)}</b></span>`).join("");
-  return `<div class="tw"><table><thead><tr><th>العميل</th><th class="n">الطلبات المعلقة</th><th class="n">% من الإجمالي</th><th class="n">الشحنات</th><th>أسباب التعليق</th></tr></thead>
+  return `<div class="tw"><table><thead><tr><th>العميل</th><th class="n">${cnt}</th><th class="n">% من الإجمالي</th><th class="n">الشحنات</th><th>${head}</th></tr></thead>
   <tbody>${rows.map(r=>`<tr><td>${esc(r.k)}</td><td class="n">${fmt(r.n)}</td><td class="n">${pf(r.n,tot)}</td><td class="n">${fmt(r.sh)}</td><td class="rs">${rsn(r)}</td></tr>`).join("")||'<tr><td colspan="5">لا بيانات</td></tr>'}</tbody>
   <tfoot><tr><td>الإجمالي (${fmt(rows.length)})</td><td class="n">${fmt(tot)}</td><td class="n">100%</td><td class="n">${fmt(totS)}</td><td></td></tr></tfoot></table></div>`;
 }
@@ -348,6 +348,7 @@ function renderFail(){
   $("pr_note").innerHTML=pn?`<div class="note" style="margin:0 0 8px">${pn}</div>`:"";
   if(prog&&S.fm.prMode==="daily")$("t_client").innerHTML=clientPrTbl(rs,tot,totS,q);
   else if(prog&&S.fm.prMode==="monthly"){const ms=S.fm.prM.filter(r=>okM(r.m));$("t_client").innerHTML=clientPrTbl(ms,ms.reduce((x,r)=>x+r.n,0),NaN,q)}
+  else if(!prog)$("t_client").innerHTML=clientPrTbl(rs,tot,totS,q,"reason","أسباب الفشل","الطلبات الفاشلة");
   else $("t_client").innerHTML=tbl(grp(rs,"client").filter(r=>!q||nk(r.k).includes(q)).sort((a,b)=>b.n-a.n),"العميل",tot,totS);
   $("t_finwrap").classList.toggle("hidden",S.kind!==ST_PROG);
   if(S.kind===ST_PROG)$("t_fin").innerHTML=tbl(grp(rs.map(r=>({...r,fin:r.fin||NO_FIN})),"fin").sort((a,b)=>b.n-a.n),"الحالة النهائية",tot,totS);
