@@ -154,7 +154,10 @@ const CONFIG = {
     // عمود I: "الحالة الثانية" (Sent Same Day / In Progress) — اختياري
     secondStatus: ['الحالة الثانية', 'الحاله الثانيه', 'الحالة الثانيه', 'Second Status'],
     // عمود J: "الحالة النهائية" (تُعرض داخل كارت In Progress) — اختياري
-    finalStatus:  ['الحالة النهائية', 'الحاله النهائيه', 'الحالة النهائيه', 'Final Status']
+    finalStatus:  ['الحالة النهائية', 'الحاله النهائيه', 'الحالة النهائيه', 'Final Status'],
+    // سبب التعليق (للطلبات ذات الحالة الثانية «معلق») — اختياري. لو اسم العمود في الشيت
+    // مختلف أضِفه هنا (هذا هو المكان الوحيد الذي يلزم تعديله).
+    pendingReason: ['سبب التعليق', 'سبب المعلق', 'سبب التعليق ', 'Pending Reason', 'Pending Reasons', 'Pending reason', 'Hold Reason']
   },
 
   // Columns that MUST be resolved for the Pickup Request sheet to be usable.
@@ -481,6 +484,7 @@ function buildPayload() {
     statusDetail: pickupResult.statusDetail,
     secondStatuses: pickupResult.secondStatuses,
     finalStatuses: pickupResult.finalStatuses,
+    pendingReasons: pickupResult.pendingReasons,
     driverBranch: branchInfo.driverBranch,
     salaryRef: salaryRef,
     meta: meta
@@ -498,7 +502,7 @@ function readPickupRequest() {
   const header = findHeaderRowAndColumns(values, CONFIG.COLUMN_ALIASES, CONFIG.PICKUP_REQUIRED_COLUMNS, CONFIG.HEADER_SEARCH_ROWS);
   const col = header.col; // canonical-key -> column index, resolved case-insensitively
 
-  const monthsSet = {}, citiesSet = {}, areasSet = {}, driversSet = {}, clientsSet = {}, typesSet = {}, statusesSet = {}, reasonsSet = {}, secondSet = {}, finalSet = {};
+  const monthsSet = {}, citiesSet = {}, areasSet = {}, driversSet = {}, clientsSet = {}, typesSet = {}, statusesSet = {}, reasonsSet = {}, secondSet = {}, finalSet = {}, pendSet = {};
   const groups = {}; // composite-key -> {m,c,a,d,t,s,cl,r,count,fees}
   const pickupDaysRaw = []; // Phase 6A: one un-aggregated entry per valid Pickup-type row (date kept, never merged)
   const failGroups = {}; // لوحة الإدارة: تفصيل الطلبات غير المكتملة (Fail / In progress / أي حالة غير Done) حسب يوم/عميل/سبب/مدينة/حالة
@@ -549,7 +553,9 @@ function readPickupRequest() {
     // الحالة الثانية (I) والحالة النهائية (J): نص كما هو، أو '' لو فارغ/غير موجود العمود
     const second = col.secondStatus !== undefined ? (cleanText(row[col.secondStatus]) || '') : '';
     const finalSt = col.finalStatus !== undefined ? (cleanText(row[col.finalStatus]) || '') : '';
-    secondSet[second] = true; finalSet[finalSt] = true;
+    // سبب التعليق: نص كما هو، أو '' لو فارغ/غير موجود العمود
+    const pendRsn = col.pendingReason !== undefined ? (cleanText(row[col.pendingReason]) || '') : '';
+    secondSet[second] = true; finalSet[finalSt] = true; pendSet[pendRsn] = true;
     // الشحنات تُحسب للطلبات المكتملة (Done) فقط
     const ships = (hasShipments && status === 'Done') ? (Number(row[col.shipments]) || 0) : 0;
     totalShipments += ships;
@@ -564,8 +570,8 @@ function readPickupRequest() {
 
     // العلم الأخير (E/I) يفصل الطلبات ذات التكلفة الخارجية (Extra Fees > 0) عن غيرها
     // داخل نفس المجموعة، حتى يمكن حساب شحنات البيك أب الخارجي بدقة.
-    const key = [mKey, city, area, driver, type, status, client, reason, fees > 0 ? 'E' : 'I', second, finalSt].join('|');
-    if (!groups[key]) groups[key] = { m: mKey, c: city, a: area, d: driver, t: type, s: status, cl: client, r: reason, sec: second, fin: finalSt, count: 0, fees: 0, ships: 0 };
+    const key = [mKey, city, area, driver, type, status, client, reason, fees > 0 ? 'E' : 'I', second, finalSt, pendRsn].join('|');
+    if (!groups[key]) groups[key] = { m: mKey, c: city, a: area, d: driver, t: type, s: status, cl: client, r: reason, sec: second, fin: finalSt, pr: pendRsn, count: 0, fees: 0, ships: 0 };
     groups[key].count += 1;
     groups[key].fees += fees;
     groups[key].ships += ships;
@@ -583,8 +589,8 @@ function readPickupRequest() {
       summaryGroups[sk].count += 1;
       summaryGroups[sk].raw += rawShips;
       if (status !== 'Done' || second !== '') {
-        const fk = [dStr, client, reason, city, status, second, finalSt].join('|');
-        if (!failGroups[fk]) failGroups[fk] = { d: dStr, cl: client, r: reason, c: city, s: status, sec: second, fin: finalSt, count: 0, raw: 0 };
+        const fk = [dStr, client, reason, city, status, second, finalSt, pendRsn].join('|');
+        if (!failGroups[fk]) failGroups[fk] = { d: dStr, cl: client, r: reason, c: city, s: status, sec: second, fin: finalSt, pr: pendRsn, count: 0, raw: 0 };
         failGroups[fk].count += 1;
         failGroups[fk].raw += rawShips;
       }
@@ -613,8 +619,10 @@ function readPickupRequest() {
   const reasons = Object.keys(reasonsSet).sort();
   const secondStatuses = Object.keys(secondSet).sort();
   const finalStatuses = Object.keys(finalSet).sort();
-  const secIdx = {}, finIdx = {};
+  const pendingReasons = Object.keys(pendSet).sort();
+  const secIdx = {}, finIdx = {}, prIdx = {};
   secondStatuses.forEach((v, i) => secIdx[v] = i); finalStatuses.forEach((v, i) => finIdx[v] = i);
+  pendingReasons.forEach((v, i) => prIdx[v] = i);
 
   const mIdx = {}, cIdx = {}, aIdx = {}, dIdx = {}, clIdx = {}, tIdx = {}, sIdx = {}, rIdx = {};
   months.forEach((v, i) => mIdx[v] = i); cities.forEach((v, i) => cIdx[v] = i); areas.forEach((v, i) => aIdx[v] = i);
@@ -626,7 +634,7 @@ function readPickupRequest() {
     return [
       mIdx[g.m], cIdx[g.c], aIdx[g.a], dIdx[g.d], tIdx[g.t], sIdx[g.s], clIdx[g.cl], rIdx[g.r],
       g.count, Math.round(g.fees * 100) / 100, g.ships,
-      secIdx[g.sec], finIdx[g.fin]   // [11] الحالة الثانية (I)، [12] الحالة النهائية (J)
+      secIdx[g.sec], finIdx[g.fin], prIdx[g.pr]   // [11] الحالة الثانية (I)، [12] الحالة النهائية (J)، [13] سبب التعليق
     ];
   });
 
@@ -651,15 +659,15 @@ function readPickupRequest() {
     return [g.d, cIdx[g.c], tIdx[g.t], sIdx[g.s], rIdx[g.r], g.count, g.raw, secIdx[g.sec], finIdx[g.fin]];
   });
 
-  // statusDetail entry: [date, clientIdx, reasonIdx, cityIdx, requests, rawShipments, statusIdx, secondIdx, finalIdx]  (كل الحالات غير Done + أي طلب له حالة ثانية)
+  // statusDetail entry: [date, clientIdx, reasonIdx, cityIdx, requests, rawShipments, statusIdx, secondIdx, finalIdx, pendingReasonIdx]  (كل الحالات غير Done + أي طلب له حالة ثانية)
   const statusDetail = Object.keys(failGroups).map(function (k) {
     const g = failGroups[k];
-    return [g.d, clIdx[g.cl], rIdx[g.r], cIdx[g.c], g.count, g.raw, sIdx[g.s], secIdx[g.sec], finIdx[g.fin]];
+    return [g.d, clIdx[g.cl], rIdx[g.r], cIdx[g.c], g.count, g.raw, sIdx[g.s], secIdx[g.sec], finIdx[g.fin], prIdx[g.pr]];
   });
 
   return {
     months, cities, areas, drivers, clients, types, statuses, reasons, rows, pickupDays, pickupSummary, statusDetail,
-    secondStatuses, finalStatuses,
+    secondStatuses, finalStatuses, pendingReasons,
     totalRecords, processedRows, skippedRows, skippedRowReasons,
     hasShipments, totalShipments,
     dateMin, dateMax, recordedYes, recordedNo,
