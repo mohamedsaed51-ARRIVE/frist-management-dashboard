@@ -49,6 +49,7 @@ td{padding:7px 10px;border-top:1px solid var(--line)}td.n,th.n{text-align:left;f
 tfoot td{font-weight:800;background:var(--soft);position:sticky;bottom:0}
 .dh{margin:18px 0 8px;font-size:15px;color:var(--ink)}.tw{max-height:40vh}
 .srch{width:100%;border:1px solid var(--line2);background:var(--card);color:var(--ink);border-radius:8px;padding:6px 10px;margin-bottom:8px;font:13px 'Cairo'}
+.rs{white-space:normal;min-width:220px}.rc{display:inline-block;background:var(--warnbg);color:#B45309;border-radius:999px;padding:0 8px;margin:1px 3px;font-size:12px}.rc b{font-family:'Inter',sans-serif}
 .hidden{display:none!important}
 </style>
 </head>
@@ -88,7 +89,7 @@ const MM_SNAPSHOT={"branches":["فرع اكتوبر","فرع الاسكندري�
    الميديل مايل: خرجت = حالة «في الطريق للفرع» · مرحّلة = أي حالة أخرى · الإجمالي = الكل */
 const ST_DONE="done",ST_PROG="inprogress",ST_FAIL="fail";
 /* الحالة الثانية (عمود I في Pickup Request) — نفس تصنيف اللوحة الرئيسية */
-const SAME_DAY_RE=/same\s*-?\s*day|نفس\s*اليوم/i, IN_PROGRESS_RE=/in\s*-?\s*progress|قيد\s*التنفيذ/i;
+const SAME_DAY_RE=/same\s*-?\s*day|نفس\s*اليوم/i, IN_PROGRESS_RE=/in\s*-?\s*progress|قيد\s*التنفيذ|معلق|pending/i;
 const MM_OUT_STATUS="في الطريق للفرع";
 const $=id=>document.getElementById(id),esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt=n=>n==null||isNaN(n)?"–":Math.round(n).toLocaleString("en-US"),pf=(a,b)=>b?(a/b*100).toFixed(1)+"%":"–";
@@ -97,22 +98,27 @@ const mLabel=m=>MN[+m.slice(5)-1]+" "+m.slice(0,4);
 const normSt=s=>String(s||"").toLowerCase().replace(/[\s_\-]/g,"");
 const nk=x=>String(x||"").toLowerCase().replace(/[ً-ٟـ]/g,"").replace(/[أإآ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/[\s()\-_+.]/g,"");
 const cl=x=>String(x||"").replace(/\s+/g," ").trim();
-const S={kind:ST_FAIL,F:{months:new Set(),from:"",to:""},fm:{st:"loading",recs:[],fail:[],daily:false,hasFail:false,hasProg:false,hasSecond:false,at:"",err:"",others:new Set()},mm:{st:"loading",recs:[],src:"",at:"",err:""},tab:"reason"};
+const S={kind:ST_FAIL,F:{months:new Set(),from:"",to:""},fm:{st:"loading",recs:[],fail:[],daily:false,hasFail:false,hasProg:false,hasSecond:false,prMode:"none",prM:[],at:"",err:"",others:new Set()},mm:{st:"loading",recs:[],src:"",at:"",err:""},tab:"reason"};
 
 /* ---------- الفيرست مايل ---------- */
 function normFM(d){
-  const {months=[],cities=[],statuses=[],reasons=[],clients=[],rows=[],pickupSummary,statusDetail,failDetail,secondStatuses=[],finalStatuses=[]}=d;
-  const sec=i=>i==null?"":(secondStatuses[i]||""),fin=i=>i==null?"":(finalStatuses[i]||"");
+  const {months=[],cities=[],statuses=[],reasons=[],clients=[],rows=[],pickupSummary,statusDetail,failDetail,secondStatuses=[],finalStatuses=[],pendingReasons=[]}=d;
+  const sec=i=>i==null?"":(secondStatuses[i]||""),fin=i=>i==null?"":(finalStatuses[i]||""),prs=i=>i==null?"":(pendingReasons[i]||"");
   const mk=(o)=>{o.sd=SAME_DAY_RE.test(o.sec);o.ip=IN_PROGRESS_RE.test(o.sec);return o};
   const daily=Array.isArray(pickupSummary)&&pickupSummary.length;
   const recs=daily?pickupSummary.map(([dt,ci,ti,si,ri,n,raw,sc,fn])=>mk({d:dt,m:String(dt).slice(0,7),st:normSt(statuses[si]),raw:statuses[si],sec:sec(sc),fin:fin(fn),n,sh:raw||0}))
                   :rows.map(r=>mk({d:null,m:months[r[0]],st:normSt(statuses[r[5]]),raw:statuses[r[5]],sec:sec(r[11]),fin:fin(r[12]),n:r[8],sh:r[10]||0}));
   let fail=[],hasDet=false,hasProgDet=false;
-  if(Array.isArray(statusDetail)){hasDet=hasProgDet=true;fail=statusDetail.map(([dt,cli,ri,ci,n,sh,si,sc,fn])=>mk({d:dt,m:dt.slice(0,7),client:clients[cli],reason:reasons[ri],st:normSt(statuses[si]),sec:sec(sc),fin:fin(fn),n,sh}))}
+  if(Array.isArray(statusDetail)){hasDet=hasProgDet=true;fail=statusDetail.map(([dt,cli,ri,ci,n,sh,si,sc,fn,pi])=>mk({d:dt,m:dt.slice(0,7),client:clients[cli],reason:reasons[ri],st:normSt(statuses[si]),sec:sec(sc),fin:fin(fn),pr:prs(pi),n,sh}))}
   else if(Array.isArray(failDetail)){hasDet=true;fail=failDetail.map(([dt,cli,ri,ci,n,sh])=>mk({d:dt,m:dt.slice(0,7),client:clients[cli],reason:reasons[ri],st:ST_FAIL,sec:"",fin:"",n,sh}))}
   const others=new Set(recs.filter(r=>![ST_DONE,ST_PROG,ST_FAIL].includes(r.st)).map(r=>r.raw));
   const hasSecond=secondStatuses.some(v=>v!=="");
-  return {recs,daily:!!daily,fail,hasFail:hasDet,hasProg:hasProgDet,hasSecond,others};
+  /* أسباب التعليق: باليوم لو statusDetail فيه الحقل [9]؛ وإلا على مستوى الشهر من rows[13] (بدون شحنات) */
+  let prMode="none",prM=[];
+  if(hasProgDet&&statusDetail.length&&statusDetail[0].length>9)prMode="daily";
+  else if(pendingReasons.length&&rows.length&&rows[0].length>13){prMode="month";
+    prM=rows.filter(r=>IN_PROGRESS_RE.test(sec(r[11]))).map(r=>({d:null,m:months[r[0]],client:clients[r[6]],pr:prs(r[13]),n:r[8],sh:null}))}
+  return {recs,daily:!!daily,fail,hasFail:hasDet,hasProg:hasProgDet,hasSecond,prMode,prM,others};
 }
 async function loadFM(){
   if(!CFG.APPS_SCRIPT_URL)throw new Error("لم يتم ضبط APPS_SCRIPT_URL في config.js");
@@ -161,6 +167,7 @@ const okM=m=>!S.F.months.size||S.F.months.has(m);
 const okD=d=>(!S.F.from||d>=S.F.from)&&(!S.F.to||d<=S.F.to);
 const fmRecs=()=>S.fm.recs.filter(r=>okM(r.m)&&(!S.fm.daily||okD(r.d)));
 const failRecs=()=>S.fm.fail.filter(r=>(S.kind===ST_PROG?r.ip:r.st===ST_FAIL)&&okM(r.m)&&okD(r.d));
+const prRecs=()=>S.fm.prMode==='month'?S.fm.prM.filter(r=>okM(r.m)):failRecs();
 const mmRecs=()=>S.mm.recs.filter(r=>okM(r.m)&&okD(r.d));
 function buildFilters(){
   const ms=[...new Set([...S.fm.recs.map(r=>r.m),...S.mm.recs.map(r=>r.m)].filter(Boolean))].sort();
@@ -186,6 +193,8 @@ function renderFM(){
   if(!f.daily)notes.push("الـ Code.gs المنشور لا يرسل pickupSummary: فلتر التاريخ لا يسري على البيك أب (الشهر فقط) وشحنات المُرحَّل تظهر صفرًا. انشر Code.gs المحدّث.");
   else if(!f.hasProg)notes.push("الـ Code.gs المنشور لا يرسل statusDetail: تفاصيل المُرحَّل غير متاحة"+(f.hasFail?" (تفاصيل الفشل تعمل)":" وكذلك الفشل")+". انشر Code.gs المحدّث.");
   if(!f.hasSecond)notes.push("عمود I (الحالة الثانية) غير موجود أو فاضٍ في الرد: كارتا «نفس اليوم» و«In progress» صفر. تأكد من نشر Code.gs المحدّث ومن عنوان العمود «الحالة الثانية».");
+  if(f.prMode==="month")notes.push("أسباب التعليق ظاهرة هنا على مستوى الشهر فقط: فلتر «من/إلى تاريخ» غير مطبَّق عليها وعدد الشحنات غير متاح. انشر Code.gs المحدّث لتفعيلها باليوم.");
+  else if(f.hasProg&&f.prMode==="none"&&f.daily&&a.p)notes.push("أسباب التعليق غير موجودة في الرد (عمود «سبب التعليق» غير مكتشف أو الـ Code.gs قديم): ستظهر «السبب» العام بدلها. انشر Code.gs المحدّث وتأكد من اسم العمود.");
   if(f.others.size)notes.push("حالات طلب أخرى غير Done / Fail موجودة في الشيت (لا تدخل كارتي الناجحه والفشل): "+[...f.others].map(esc).join("، "));
   const nb=$("note");nb.innerHTML=notes.join("<br>");nb.classList.toggle("hidden",!notes.length);
   const tot=a.all;
@@ -193,7 +202,7 @@ function renderFM(){
    card({t:"إجمالي طلبات البيك أب",u:"طلب",v:fmt(a.n),s:`${fmt(f.daily?tot:a.dS)} شحنة${f.daily?"":" (Done فقط)"}`,tone:"--blue",def:"كل الطلبات في الفترة (كل الحالات) ومعها عدد الشحنات"})+
    card({t:"طلبات الناجحه",u:"نسبة من إجمالي الطلبات",v:pf(a.d,a.n),s:`${fmt(a.dS)} شحنة · ${fmt(a.d)} طلب`,tone:"--ok",def:"الحالة = Done — الشحنات مربوطة بهذه الطلبات"})+
    card({t:"طلبات تم إرسالها في نفس اليوم",u:"طلب",v:fmt(a.sd),p:pf(a.sd,a.n),s:`${f.daily?fmt(a.sdS):"–"} شحنة`,tone:"--info",def:"عمود I (الحالة الثانية) = نفس اليوم"})+
-   card({t:"In progress",u:"طلب",v:fmt(a.p),p:pf(a.p,a.n),s:`${f.daily?fmt(a.pS):"–"} شحنة · اضغط للأسباب`,tone:"--warn",click:"progCard",def:"عمود I (الحالة الثانية) = In progress"})+
+   card({t:"معلق (In progress)",u:"طلب",v:fmt(a.p),p:pf(a.p,a.n),s:`${f.daily?fmt(a.pS):"–"} شحنة · اضغط لأسباب التعليق والعملاء`,tone:"--warn",click:"progCard",def:"عمود I (الحالة الثانية) = معلق / In progress"})+
    card({t:"فشل",u:"طلب",v:fmt(a.f),p:pf(a.f,a.n),s:"اضغط لعرض الأسباب والعملاء والأيام",tone:"--bad",click:"failCard",def:"الحالة = Fail"})+`</div>`;
   $("progCard").onclick=()=>openDetail(ST_PROG);
   $("failCard").onclick=()=>openDetail(ST_FAIL);
@@ -218,29 +227,46 @@ function renderSrc(){
 function render(){renderSrc();renderFM();renderMM();if(!$("ov").classList.contains("hidden"))renderFail()}
 
 /* ---------- تفاصيل الفشل ---------- */
-function grp(rs,key){const g=new Map();rs.forEach(r=>{const k=r[key]||"غير مسجَّل";let x=g.get(k);if(!x)g.set(k,x={k,n:0,sh:0});x.n+=r.n;x.sh+=r.sh});return [...g.values()]}
-function tbl(rows,first,tot,totS){
+function grp(rs,key){const g=new Map();rs.forEach(r=>{const k=r[key]||"غير مسجَّل";let x=g.get(k);if(!x)g.set(k,x={k,n:0,sh:0});x.n+=r.n;x.sh+=(r.sh||0)});return [...g.values()]}
+function tbl(rows,first,tot,totS,noSh){
   const prog=S.kind===ST_PROG;
   return `<div class="tw"><table><thead><tr><th>${first}</th><th class="n">${prog?"الطلبات المُرحَّلة":"الطلبات الفاشلة"}</th><th class="n">% من الإجمالي</th><th class="n">الشحنات</th></tr></thead>
-  <tbody>${rows.map(r=>`<tr><td>${esc(r.k==="N/A"?"بدون سبب مسجَّل":r.k)}</td><td class="n">${fmt(r.n)}</td><td class="n">${pf(r.n,tot)}</td><td class="n">${fmt(r.sh)}</td></tr>`).join("")||'<tr><td colspan="4">لا بيانات</td></tr>'}</tbody>
-  <tfoot><tr><td>الإجمالي (${fmt(rows.length)})</td><td class="n">${fmt(tot)}</td><td class="n">100%</td><td class="n">${fmt(totS)}</td></tr></tfoot></table></div>`;
+  <tbody>${rows.map(r=>`<tr><td>${esc(r.k==="N/A"?"بدون سبب مسجَّل":r.k)}</td><td class="n">${fmt(r.n)}</td><td class="n">${pf(r.n,tot)}</td><td class="n">${noSh?"–":fmt(r.sh)}</td></tr>`).join("")||'<tr><td colspan="4">لا بيانات</td></tr>'}</tbody>
+  <tfoot><tr><td>الإجمالي (${fmt(rows.length)})</td><td class="n">${fmt(tot)}</td><td class="n">100%</td><td class="n">${noSh?"–":fmt(totS)}</td></tr></tfoot></table></div>`;
+}
+/* جدول العميل مع أسباب التعليق (كارت المعلق فقط) */
+function clientPrTbl(rs,tot,totS,q,noSh){
+  const g=new Map();
+  rs.forEach(r=>{const k=r.client||"غير مسجَّل";let x=g.get(k);if(!x)g.set(k,x={k,n:0,sh:0,pr:new Map()});x.n+=r.n;x.sh+=(r.sh||0);const p=r.pr||"بدون سبب مسجَّل";x.pr.set(p,(x.pr.get(p)||0)+r.n)});
+  const rows=[...g.values()].filter(r=>!q||nk(r.k).includes(q)).sort((a,b)=>b.n-a.n);
+  const rsn=r=>[...r.pr].sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="rc">${esc(k)} <b>${fmt(n)}</b></span>`).join("");
+  return `<div class="tw"><table><thead><tr><th>العميل</th><th class="n">الطلبات المُرحَّلة</th><th class="n">% من الإجمالي</th><th class="n">الشحنات</th><th>أسباب التعليق</th></tr></thead>
+  <tbody>${rows.map(r=>`<tr><td>${esc(r.k)}</td><td class="n">${fmt(r.n)}</td><td class="n">${pf(r.n,tot)}</td><td class="n">${noSh?"–":fmt(r.sh)}</td><td class="rs">${rsn(r)}</td></tr>`).join("")||'<tr><td colspan="5">لا بيانات</td></tr>'}</tbody>
+  <tfoot><tr><td>الإجمالي (${fmt(rows.length)})</td><td class="n">${fmt(tot)}</td><td class="n">100%</td><td class="n">${noSh?"–":fmt(totS)}</td><td></td></tr></tfoot></table></div>`;
 }
 function renderFail(){
-  const body=$("mdBody");
-  if(!S.fm.hasFail||(S.kind===ST_PROG&&!S.fm.hasProg)){body.innerHTML='<div class="state">هذه التفاصيل تتطلب نشر Code.gs المحدّث (حقل statusDetail).</div>';return}
-  if(!$("t_reason")){body.innerHTML=`<h4 class="dh">الأسباب</h4><div id="t_reason"></div>
+  const body=$("mdBody"),prog=S.kind===ST_PROG,pm=S.fm.prMode;
+  if(!S.fm.hasFail||(prog&&!S.fm.hasProg&&pm==="none")){body.innerHTML='<div class="state">هذه التفاصيل تتطلب نشر Code.gs المحدّث (حقل statusDetail).</div>';return}
+  if(!$("t_reason")){body.innerHTML=`<div class="note hidden" id="mdNote"></div><h4 class="dh" id="h_reason">الأسباب</h4><div id="t_reason"></div>
     <h4 class="dh">العملاء</h4><input class="srch" id="srch" placeholder="بحث باسم العميل…"><div id="t_client"></div>
-    <h4 class="dh">الأيام</h4><div id="t_day"></div>
+    <div id="t_daywrap"><h4 class="dh">الأيام</h4><div id="t_day"></div></div>
     <div id="t_finwrap"><h4 class="dh">الحالة النهائية (عمود J)</h4><div id="t_fin"></div></div>`;$("srch").oninput=renderFail}
-  const rs=failRecs(),tot=rs.reduce((x,r)=>x+r.n,0),totS=rs.reduce((x,r)=>x+r.sh,0),q=nk($("srch").value);
-  $("t_reason").innerHTML=tbl(grp(rs,"reason").sort((a,b)=>b.n-a.n),"السبب",tot,totS);
-  $("t_client").innerHTML=tbl(grp(rs,"client").filter(r=>!q||nk(r.k).includes(q)).sort((a,b)=>b.n-a.n),"العميل",tot,totS);
-  $("t_finwrap").classList.toggle("hidden",S.kind!==ST_PROG);
-  if(S.kind===ST_PROG)$("t_fin").innerHTML=tbl(grp(rs.map(r=>({...r,fin:r.fin||"بدون حالة نهائية"})),"fin").sort((a,b)=>b.n-a.n),"الحالة النهائية",tot,totS);
-  $("t_day").innerHTML=tbl(grp(rs,"d").sort((a,b)=>a.k<b.k?1:-1),"اليوم",tot,totS);
+  const usePr=prog&&pm!=="none",month=prog&&pm==="month";
+  const rs=failRecs(),pr=usePr?prRecs():rs,q=nk($("srch").value);
+  const sum=(a,k)=>a.reduce((x,r)=>x+(r[k]||0),0),tot=sum(pr,"n"),totS=sum(pr,"sh");
+  $("mdNote").textContent=month?"أسباب التعليق هنا على مستوى الشهر فقط: فلتر «من/إلى تاريخ» غير مطبَّق عليها وعدد الشحنات غير متاح. انشر Code.gs المحدّث لتفعيلها باليوم.":"";
+  $("mdNote").classList.toggle("hidden",!month);
+  $("h_reason").textContent=usePr?"أسباب التعليق":"الأسباب";
+  $("t_reason").innerHTML=tbl(grp(pr,usePr?"pr":"reason").sort((a,b)=>b.n-a.n),usePr?"سبب التعليق":"السبب",tot,totS,month);
+  $("t_client").innerHTML=usePr?clientPrTbl(pr,tot,totS,q,month):tbl(grp(rs,"client").filter(r=>!q||nk(r.k).includes(q)).sort((a,b)=>b.n-a.n),"العميل",tot,totS);
+  const dayOk=!month||S.fm.hasProg,rt=sum(rs,"n"),rtS=sum(rs,"sh");
+  $("t_daywrap").classList.toggle("hidden",!dayOk);
+  $("t_finwrap").classList.toggle("hidden",!prog||!dayOk);
+  if(prog&&dayOk)$("t_fin").innerHTML=tbl(grp(rs.map(r=>({...r,fin:r.fin||"بدون حالة نهائية"})),"fin").sort((a,b)=>b.n-a.n),"الحالة النهائية",rt,rtS);
+  if(dayOk)$("t_day").innerHTML=tbl(grp(rs,"d").sort((a,b)=>a.k<b.k?1:-1),"اليوم",rt,rtS);
 }
 function openDetail(k){S.kind=k;$("mdBody").innerHTML="";
-  $("mdTitle").textContent=k===ST_PROG?"تفاصيل In progress":"تفاصيل الطلبات الفاشلة";
+  $("mdTitle").textContent=k===ST_PROG?"تفاصيل المعلق (In progress)":"تفاصيل الطلبات الفاشلة";
   $("ov").classList.remove("hidden");$("ov").scrollTop=0;renderFail()}
 $("close").onclick=()=>$("ov").classList.add("hidden");
 $("ov").onclick=e=>{if(e.target.id==="ov")$("ov").classList.add("hidden")};
@@ -252,7 +278,7 @@ async function refresh(){
   const btn=$("refresh");btn.disabled=true;btn.textContent="جارٍ التحديث…";
   const [fm,mm]=await Promise.allSettled([loadFM(),loadMM()]);
   if(fm.status==="fulfilled")S.fm={st:"ok",...normFM(fm.value),at:now(),err:""};
-  else if(S.fm.st!=="ok")S.fm={st:"error",recs:[],fail:[],daily:false,hasFail:false,hasProg:false,hasSecond:false,at:"",err:String(fm.reason&&fm.reason.message||fm.reason),others:new Set()};
+  else if(S.fm.st!=="ok")S.fm={st:"error",recs:[],fail:[],daily:false,hasFail:false,hasProg:false,hasSecond:false,prMode:"none",prM:[],at:"",err:String(fm.reason&&fm.reason.message||fm.reason),others:new Set()};
   if(mm.status==="fulfilled")S.mm={st:"ok",recs:mm.value,src:"live",at:now(),err:""};
   else if(S.mm.src!=="live"){S.mm=MM_SNAPSHOT?{st:"ok",recs:snapRecs(MM_SNAPSHOT),src:"snap",at:"",err:""}:{st:"error",recs:[],src:"",at:"",err:String(mm.reason&&mm.reason.message||mm.reason)}}
   buildFilters();render();btn.disabled=false;btn.textContent="تحديث البيانات";
