@@ -152,9 +152,9 @@ const CONFIG = {
     reason:    ['Reason', 'Failure Reason'],
     recorded:  ['Recorded on system', 'Recorded On System', 'Recorded'],
     // عمود I: "الحالة الثانية" (Sent Same Day / In Progress) — اختياري
-    secondStatus: ['الحالة الثانية', 'الحاله الثانيه', 'الحالة الثانيه', 'Second Status'],
+    secondStatus: ['الحالة الثانية', 'الحاله الثانيه', 'الحالة الثانيه', 'Second Status', 'Shipment Status', 'ShipmentStatus', 'حالة الشحنة'],
     // عمود J: "الحالة النهائية" (تُعرض داخل كارت In Progress) — اختياري
-    finalStatus:  ['الحالة النهائية', 'الحاله النهائيه', 'الحالة النهائيه', 'Final Status'],
+    finalStatus:  ['الحالة النهائية', 'الحاله النهائيه', 'الحالة النهائيه', 'Final Status', 'Final Shipment Status'],
     // سبب التعليق (للطلبات ذات الحالة الثانية «معلق») — اختياري. لو اسم العمود في الشيت
     // مختلف أضِفه هنا (هذا هو المكان الوحيد الذي يلزم تعديله).
     pendingReason: ['سبب التعليق', 'سبب المعلق', 'سبب التعليق ', 'Pending Reason', 'Pending Reasons', 'Pending reason', 'Hold Reason']
