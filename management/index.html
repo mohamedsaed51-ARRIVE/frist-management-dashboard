@@ -53,6 +53,7 @@ tfoot td{font-weight:800;background:var(--soft);position:sticky;bottom:0}
 .fhint{font-size:12px;color:var(--mut);margin:6px 4px 0}
 .h3{font-size:15px;font-weight:800;margin:16px 0 8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.h3 span{font-size:12px;font-weight:600;color:var(--mut)}
 .thr{margin-inline-start:auto;font-size:12px;font-weight:600;color:var(--mut)}.thr input{width:90px;border:1px solid var(--line2);background:var(--card);color:var(--ink);border-radius:8px;padding:3px 8px;font-family:'Inter',sans-serif}
+.rs{white-space:normal;min-width:220px}.rc{display:inline-block;background:var(--warnbg);color:#B45309;border-radius:999px;padding:0 8px;margin:1px 3px;font-size:12px}.rc b{font-family:'Inter',sans-serif}
 .hidden{display:none!important}
 </style>
 </head>
@@ -134,7 +135,7 @@ function normFM(d){
   const hasSecond=secondStatuses.some(v=>v!=="");
   /* أسباب التعليق: باليوم لو statusDetail يحمل Pending Reason (العنصر [9])، وإلا بالشهر من rows[13] */
   const prDaily=hasPR&&Array.isArray(statusDetail)&&(!statusDetail.length||statusDetail[0].length>9);
-  const prM=hasPR&&!prDaily?rows.map(r=>mk({m:months[r[0]],sec:sec(r[11]),pr:prOf(r[13]),n:r[8],sh:NaN})).filter(r=>r.ip):[];
+  const prM=hasPR&&!prDaily?rows.map(r=>mk({m:months[r[0]],client:clients[r[6]],sec:sec(r[11]),pr:prOf(r[13]),n:r[8],sh:NaN})).filter(r=>r.ip):[];
   return {recs,daily:!!daily,fail,hasFail:hasDet,hasProg:hasProgDet,hasSecond,others,prMode:prDaily?"daily":hasPR?"monthly":"none",prM};
 }
 async function loadFM(){
@@ -318,6 +319,16 @@ function tbl(rows,first,tot,totS){
   <tbody>${rows.map(r=>`<tr><td>${esc(r.k==="N/A"?"بدون سبب مسجَّل":r.k)}</td><td class="n">${fmt(r.n)}</td><td class="n">${pf(r.n,tot)}</td><td class="n">${fmt(r.sh)}</td></tr>`).join("")||'<tr><td colspan="4">لا بيانات</td></tr>'}</tbody>
   <tfoot><tr><td>الإجمالي (${fmt(rows.length)})</td><td class="n">${fmt(tot)}</td><td class="n">100%</td><td class="n">${fmt(totS)}</td></tr></tfoot></table></div>`;
 }
+/* جدول العميل مع أسباب التعليق (كارت المعلق) */
+function clientPrTbl(rs,tot,totS,q){
+  const g=new Map();
+  rs.forEach(r=>{const k=r.client||"غير مسجَّل";let x=g.get(k);if(!x)g.set(k,x={k,n:0,sh:0,pr:new Map()});x.n+=r.n;x.sh+=r.sh;const p=r.pr||"بدون سبب مسجَّل";x.pr.set(p,(x.pr.get(p)||0)+r.n)});
+  const rows=[...g.values()].filter(r=>!q||nk(r.k).includes(q)).sort((a,b)=>b.n-a.n);
+  const rsn=r=>[...r.pr].sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<span class="rc">${esc(k)} <b>${fmt(n)}</b></span>`).join("");
+  return `<div class="tw"><table><thead><tr><th>العميل</th><th class="n">الطلبات المعلقة</th><th class="n">% من الإجمالي</th><th class="n">الشحنات</th><th>أسباب التعليق</th></tr></thead>
+  <tbody>${rows.map(r=>`<tr><td>${esc(r.k)}</td><td class="n">${fmt(r.n)}</td><td class="n">${pf(r.n,tot)}</td><td class="n">${fmt(r.sh)}</td><td class="rs">${rsn(r)}</td></tr>`).join("")||'<tr><td colspan="5">لا بيانات</td></tr>'}</tbody>
+  <tfoot><tr><td>الإجمالي (${fmt(rows.length)})</td><td class="n">${fmt(tot)}</td><td class="n">100%</td><td class="n">${fmt(totS)}</td><td></td></tr></tfoot></table></div>`;
+}
 function renderFail(){
   const body=$("mdBody");
   if(!S.fm.hasFail||(S.kind===ST_PROG&&!S.fm.hasProg)){body.innerHTML='<div class="state">هذه التفاصيل تتطلب نشر Code.gs المحدّث (حقل statusDetail).</div>';return}
@@ -335,7 +346,9 @@ function renderFail(){
     $("t_reason").innerHTML=tbl(grp(ms,"pr").sort((a,b)=>b.n-a.n),"سبب التعليق",ms.reduce((x,r)=>x+r.n,0),NaN)}
   else{pn="عمود Pending Reason غير موجود في رد Apps Script — انشر Code.gs المحدّث وتأكد من عنوان العمود في شيت Pickup Request.";$("t_reason").innerHTML=""}
   $("pr_note").innerHTML=pn?`<div class="note" style="margin:0 0 8px">${pn}</div>`:"";
-  $("t_client").innerHTML=tbl(grp(rs,"client").filter(r=>!q||nk(r.k).includes(q)).sort((a,b)=>b.n-a.n),"العميل",tot,totS);
+  if(prog&&S.fm.prMode==="daily")$("t_client").innerHTML=clientPrTbl(rs,tot,totS,q);
+  else if(prog&&S.fm.prMode==="monthly"){const ms=S.fm.prM.filter(r=>okM(r.m));$("t_client").innerHTML=clientPrTbl(ms,ms.reduce((x,r)=>x+r.n,0),NaN,q)}
+  else $("t_client").innerHTML=tbl(grp(rs,"client").filter(r=>!q||nk(r.k).includes(q)).sort((a,b)=>b.n-a.n),"العميل",tot,totS);
   $("t_finwrap").classList.toggle("hidden",S.kind!==ST_PROG);
   if(S.kind===ST_PROG)$("t_fin").innerHTML=tbl(grp(rs.map(r=>({...r,fin:r.fin||NO_FIN})),"fin").sort((a,b)=>b.n-a.n),"الحالة النهائية",tot,totS);
   $("t_day").innerHTML=tbl(grp(rs,"d").sort((a,b)=>a.k<b.k?1:-1),"اليوم",tot,totS);
